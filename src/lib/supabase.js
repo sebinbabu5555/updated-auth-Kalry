@@ -3,8 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 
 // Use environment variables directly (from eas.json in production)
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || Constants.expoConfig.extra.supabaseUrl;
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || Constants.expoConfig.extra.supabaseAnonKey;
+const supabaseUrl = "https://wdkraevjbcguvwpxscqf.supabase.co" || Constants.expoConfig.extra.supabaseUrl;
+const supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indka3JhZXZqYmNndXZ3cHhzY3FmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTY5NjE0MDEsImV4cCI6MjA3MjUzNzQwMX0.9eCpSkxlWI37PIEV00nasxxlqWcGf9Ig38mO-VRQYh0" || Constants.expoConfig.extra.supabaseAnonKey;
 
 const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {

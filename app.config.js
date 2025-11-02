@@ -43,6 +43,7 @@ export default {
       ]
     },
     web: {
+      
       favicon: "./assets/favicon.png"
     },
     extra: {
@@ -93,7 +94,8 @@ export default {
         }
       }
     }
-  ]
+  ],
+  "expo-secure-store"
 ]
 
   }

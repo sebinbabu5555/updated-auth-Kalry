@@ -11,5 +11,5 @@
   "include": [
     "**/*.ts",
     "**/*.tsx"
-  ]
+, "src/loginsignup/googleSignInService.js"  ]
 }

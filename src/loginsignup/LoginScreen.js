@@ -1,29 +1,31 @@
 import { GOOGLE_CLIENT_ID } from '@env';
 import { FontAwesome5, MaterialIcons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { makeRedirectUri } from 'expo-auth-session';
 import React, { useContext, useEffect, useState } from 'react';
 import {
-    Alert,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OnboardingContext } from '../context/OnboardingContext';
 import supabase from '../lib/supabase';
+import { handleGoogleSignIn, initializeGoogleSignIn } from './googleSignInService';
 
 const PRIMARY = '#000000';
-const ORANGE = '  #ff8800';
+const ORANGE = '#ff8800';
 const BACKGROUND = '#ffffff';
 const GRAY_MEDIUM = '#e0e0e0';
 const GRAY_LIGHT = '#f5f5f5';
 
 const useProxy = true;
 const redirectUri = makeRedirectUri({ useProxy });
-
 const CLIENT_ID = GOOGLE_CLIENT_ID;
 
 const LoginScreen = ({ navigation }) => {
@@ -31,6 +33,18 @@ const LoginScreen = ({ navigation }) => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Initialize Google Sign-In when screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      console.log('✅ LoginScreen focused - Initializing Google Sign-In');
+      initializeGoogleSignIn();
+      
+      return () => {
+        // Cleanup if needed
+      };
+    }, [])
+  );
 
   const validateEmail = (email) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -51,7 +65,7 @@ const LoginScreen = ({ navigation }) => {
     return () => {
       subscription?.unsubscribe();
     };
-  }, [email]);
+  }, [email, navigation]);
 
   const handleLogin = async () => {
     if (!email || !password) {
@@ -142,26 +156,66 @@ const LoginScreen = ({ navigation }) => {
     }
   };
 
-  const handleGoogleLogin = async () => {
-    try {
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: redirectUri,
+  // ✅ NEW: Native Google Sign-In handler (replaces OAuth flow)
+  const onGoogleSignInPress = async () => {
+    setLoading(true);
+    const result = await handleGoogleSignIn();
+    
+    if (result.success) {
+      // Check if profile exists for this user
+      const { data: profile } = await supabase
+        .from('user_profile')
+        .select('*')
+        .eq('id', result.user.id)
+        .single();
+
+      if (!profile) {
+        // Profile doesn't exist, create it from onboarding data
+        console.log('Google OAuth: Creating profile for user:', result.user.id);
+        
+        const userProfile = {
+          id: result.user.id,
+          name: result.user.user_metadata?.full_name || result.user.email?.split('@')[0] || 'User',
+          email: result.user.email,
+          avatar_url: result.user.user_metadata?.picture,
+          // Use onboarding data if available, otherwise set defaults
+          age: onboardingData?.age ? Number(onboardingData.age) : null,
+          gender: onboardingData?.gender || null,
+          height: onboardingData?.height ? parseFloat(onboardingData.height) : null,
+          weight: onboardingData?.weight ? parseFloat(onboardingData.weight) : null,
+          social_refference: onboardingData?.social_refference || null,
+          daily_activity_level: onboardingData?.daily_activity_level || 'moderate',
+          goal_focus: onboardingData?.goal_focus || 'general_fitness',
+          target_weight: onboardingData?.target_weight ? parseFloat(onboardingData.target_weight) : null,
+          weekly_target: onboardingData?.weekly_target || null,
+          spending_time: onboardingData?.spending_time || null,
+          prefered_workout: onboardingData?.prefered_workout || null,
+          total_days_per_week: onboardingData?.total_days_per_week ? Number(onboardingData.total_days_per_week) : 3,
+          prefered_time: onboardingData?.prefered_time || null,
+          weight_unit: onboardingData?.isMetric ? 'kg' : 'lbs',
+          height_unit: onboardingData?.isMetric ? 'cm' : 'ft',
+        };
+        
+        const { error: insertError } = await supabase
+          .from('user_profile')
+          .insert([userProfile]);
+        
+        if (insertError) {
+          console.error('Google OAuth: Profile creation error:', insertError);
+          Alert.alert('Warning', 'Account created but failed to save profile. You can update it later.');
         }
-      });
-      
-      if (error) {
-        Alert.alert('Error', error.message);
-      } else {
-        // The OAuth flow will be handled by the provider
-        console.log('Google OAuth initiated');
       }
-    } catch (error) {
-      Alert.alert('Error', error.message);
+      
+      // Navigation happens automatically via AuthContext
+      Alert.alert('Success', result.message);
+    } else {
+      Alert.alert('Error', result.message);
     }
+    
+    setLoading(false);
   };
 
+  // ✅ KEPT: Original OAuth flow for Apple (you can replace with native if needed)
   const handleAppleLogin = async () => {
     try {
       const { data, error } = await supabase.auth.signInWithOAuth({
@@ -185,6 +239,7 @@ const LoginScreen = ({ navigation }) => {
           <TouchableOpacity
             style={styles.backButton}
             onPress={() => navigation.goBack()}
+            disabled={loading}
           >
             <MaterialIcons name="arrow-back" size={28} color={PRIMARY} />
           </TouchableOpacity>
@@ -204,6 +259,7 @@ const LoginScreen = ({ navigation }) => {
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
+                editable={!loading}
               />
             </View>
             <View style={styles.inputContainer}>
@@ -214,9 +270,10 @@ const LoginScreen = ({ navigation }) => {
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry
+                editable={!loading}
               />
             </View>
-            <TouchableOpacity style={styles.forgotPassword}>
+            <TouchableOpacity style={styles.forgotPassword} disabled={loading}>
               <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -234,22 +291,33 @@ const LoginScreen = ({ navigation }) => {
               <View style={styles.dividerLine} />
             </View>
             <TouchableOpacity
-              style={[styles.socialButton, styles.appleButton]}
+              style={[styles.socialButton, styles.appleButton, loading && styles.buttonDisabled]}
               onPress={handleAppleLogin}
+              disabled={loading}
             >
               <FontAwesome5 name="apple" size={20} color={BACKGROUND} />
               <Text style={styles.socialButtonText}>CONNECT WITH APPLE</Text>
             </TouchableOpacity>
+            
+            {/* ✅ UPDATED: Native Google Sign-In button */}
             <TouchableOpacity
-              style={[styles.socialButton, styles.googleButton]}
-              onPress={handleGoogleLogin}
+              style={[styles.socialButton, styles.googleButton, loading && styles.buttonDisabled]}
+              onPress={onGoogleSignInPress}
+              disabled={loading}
             >
-              <FontAwesome5 name="google" size={20} color={BACKGROUND} />
-              <Text style={styles.socialButtonText}>CONNECT WITH GOOGLE</Text>
+              {loading ? (
+                <ActivityIndicator size="small" color={BACKGROUND} />
+              ) : (
+                <>
+                  <FontAwesome5 name="google" size={20} color={BACKGROUND} />
+                  <Text style={styles.socialButtonText}>CONNECT WITH GOOGLE</Text>
+                </>
+              )}
             </TouchableOpacity>
+            
             <View style={styles.signupContainer}>
               <Text style={styles.signupText}>Don&apos;t have an account? </Text>
-              <TouchableOpacity onPress={() => navigation.navigate('MiniProfile')}>
+              <TouchableOpacity onPress={() => navigation.navigate('MiniProfile')} disabled={loading}>
                 <Text style={styles.signupLink}>Sign Up</Text>
               </TouchableOpacity>
             </View>
@@ -385,4 +453,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default LoginScreen; 
+export default LoginScreen;

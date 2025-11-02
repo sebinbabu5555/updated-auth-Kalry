@@ -1,19 +1,22 @@
-import { MaterialIcons } from '@expo/vector-icons';
+import { FontAwesome5, MaterialIcons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useContext, useEffect, useState } from 'react';
 import {
-    Alert,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OnboardingContext } from '../context/OnboardingContext';
 import supabase from '../lib/supabase';
 import calculateCalorieProfile from '../utils/calorieCalculator';
+import { handleGoogleSignIn, initializeGoogleSignIn } from './googleSignInService';
 
 // Modern Fitness Light Mode Palette
 const LIGHT_BG = '#F8F9FE';
@@ -31,6 +34,16 @@ const SignupScreen = ({ navigation }) => {
   const [loading, setLoading] = useState(false);
   const [passwordError, setPasswordError] = useState(false);
   const [confirmPasswordError, setConfirmPasswordError] = useState(false);
+
+  // ✅ Initialize Google Sign-In when screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      console.log('✅ SignupScreen focused - Initializing Google Sign-In');
+      initializeGoogleSignIn();
+      
+      return () => {};
+    }, [])
+  );
 
   // Test Supabase connectivity
   useEffect(() => {
@@ -158,7 +171,7 @@ const SignupScreen = ({ navigation }) => {
 
         // Prepare the user profile data
         const userProfile = {
-          id: data.user.id, // uuid from Supabase Auth
+          id: data.user.id,
           name: onboardingData.name,
           age: onboardingData.age,
           gender: onboardingData.gender,
@@ -173,15 +186,12 @@ const SignupScreen = ({ navigation }) => {
           prefered_workout: onboardingData.prefered_workout,
           total_days_per_week: onboardingData.total_days_per_week,
           prefered_time: onboardingData.prefered_time,
-          // Add unit preferences from onboarding
           weight_unit: onboardingData.isMetric ? 'kg' : 'lbs',
           height_unit: onboardingData.isMetric ? 'cm' : 'ft',
         };
 
         console.log('Attempting to insert profile for user:', data.user.id);
         
-        // Use a more permissive approach for profile creation
-        // This works because we're using the user ID from the authenticated signup response
         const { error: profileError } = await supabase
           .from('user_profile')
           .insert([userProfile]);
@@ -222,10 +232,89 @@ const SignupScreen = ({ navigation }) => {
     }
   };
 
+  // ✅ NEW: Native Google Sign-Up handler
+  const onGoogleSignUpPress = async () => {
+    setLoading(true);
+    const result = await handleGoogleSignIn();
+    
+    if (result.success) {
+      // Check if profile exists for this user
+      const { data: profile } = await supabase
+        .from('user_profile')
+        .select('*')
+        .eq('id', result.user.id)
+        .single();
+
+      if (!profile) {
+        // Profile doesn't exist, create it from onboarding data
+        console.log('Google OAuth: Creating profile for user:', result.user.id);
+        
+        const userProfile = {
+          id: result.user.id,
+          name: result.user.user_metadata?.full_name || result.user.email?.split('@')[0] || 'User',
+          email: result.user.email,
+          avatar_url: result.user.user_metadata?.picture,
+          // Use onboarding data if available, otherwise set defaults
+          age: onboardingData?.age ? Number(onboardingData.age) : null,
+          gender: onboardingData?.gender || null,
+          height: onboardingData?.height ? parseFloat(onboardingData.height) : null,
+          weight: onboardingData?.weight ? parseFloat(onboardingData.weight) : null,
+          social_refference: onboardingData?.social_refference || null,
+          daily_activity_level: onboardingData?.daily_activity_level || 'moderate',
+          goal_focus: onboardingData?.goal_focus || 'general_fitness',
+          target_weight: onboardingData?.target_weight ? parseFloat(onboardingData.target_weight) : null,
+          weekly_target: onboardingData?.weekly_target || null,
+          spending_time: onboardingData?.spending_time || null,
+          prefered_workout: onboardingData?.prefered_workout || null,
+          total_days_per_week: onboardingData?.total_days_per_week ? Number(onboardingData.total_days_per_week) : 3,
+          prefered_time: onboardingData?.prefered_time || null,
+          weight_unit: onboardingData?.isMetric ? 'kg' : 'lbs',
+          height_unit: onboardingData?.isMetric ? 'cm' : 'ft',
+        };
+        
+        const { error: insertError } = await supabase
+          .from('user_profile')
+          .insert([userProfile]);
+        
+        if (insertError) {
+          console.error('Google OAuth: Profile creation error:', insertError);
+          Alert.alert('Warning', 'Account created but failed to save profile. You can update it later.');
+        } else {
+          // Calculate and update calorie profile if we have enough data
+          if (onboardingData?.age && onboardingData?.gender && onboardingData?.weight && onboardingData?.height) {
+            const calorieData = calculateCalorieProfile({
+              age: Number(onboardingData.age),
+              gender: (onboardingData.gender || '').toLowerCase(),
+              weight_kg: Number(onboardingData.weight),
+              height_cm: Number(onboardingData.height),
+              activity_level: (onboardingData.daily_activity_level || 'moderate').toLowerCase(),
+              goal_type: (onboardingData.goal_focus || 'maintain').toLowerCase().includes('lose') ? 'lose' : (onboardingData.goal_focus || 'maintain').toLowerCase().includes('gain') ? 'gain' : 'maintain',
+            });
+            await supabase.from('user_profile').update({
+              bmr: calorieData.bmr,
+              tdee: calorieData.tdee,
+              calorie_goal: calorieData.calorie_goal,
+              protein_g: calorieData.macro_targets.protein_g,
+              fat_g: calorieData.macro_targets.fat_g,
+              carbs_g: calorieData.macro_targets.carbs_g,
+            }).eq('id', result.user.id);
+          }
+        }
+      }
+      
+      // Navigation happens automatically via AuthContext
+      Alert.alert('Success', result.message);
+    } else {
+      Alert.alert('Error', result.message);
+    }
+    
+    setLoading(false);
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.headerRow}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton} disabled={loading}>
           <View style={styles.backButtonCircle}>
             <MaterialIcons name="arrow-back" size={24} color={TEXT_PRIMARY} />
           </View>
@@ -263,6 +352,7 @@ const SignupScreen = ({ navigation }) => {
                 onChangeText={setEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
+                editable={!loading}
               />
             </View>
             <View style={[styles.inputContainer, passwordError && styles.inputContainerError]}>
@@ -279,6 +369,7 @@ const SignupScreen = ({ navigation }) => {
                 value={password}
                 onChangeText={handlePasswordChange}
                 secureTextEntry
+                editable={!loading}
               />
             </View>
             {passwordError && (
@@ -298,6 +389,7 @@ const SignupScreen = ({ navigation }) => {
                 value={confirmPassword}
                 onChangeText={handleConfirmPasswordChange}
                 secureTextEntry
+                editable={!loading}
               />
             </View>
             {confirmPasswordError && (
@@ -325,12 +417,36 @@ const SignupScreen = ({ navigation }) => {
                 </LinearGradient>
               )}
             </TouchableOpacity>
-            {/* <View style={styles.loginContainer}>
+
+            {/* ✅ NEW: Google Sign-Up Section */}
+            <View style={styles.dividerContainer}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>OR</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.socialButton, loading && styles.buttonDisabled]}
+              onPress={onGoogleSignUpPress}
+              disabled={loading}
+              activeOpacity={0.85}
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color={CARD_BG} />
+              ) : (
+                <>
+                  <FontAwesome5 name="google" size={18} color={CARD_BG} />
+                  <Text style={styles.socialButtonText}>Sign up with Google</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            <View style={styles.loginContainer}>
               <Text style={styles.loginText}>Already have an account? </Text>
-              <TouchableOpacity onPress={() => navigation.navigate('Login')}>
+              <TouchableOpacity onPress={() => navigation.navigate('Login')} disabled={loading}>
                 <Text style={styles.loginLink}>Sign In</Text>
               </TouchableOpacity>
-            </View> */}
+            </View>
           </View>
         </View>
       </ScrollView>
@@ -493,6 +609,46 @@ const styles = StyleSheet.create({
     color: TEXT_SECONDARY,
     fontFamily: 'Manrope-Regular',
   },
+  // ✅ NEW: Divider styles
+  dividerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 24,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E5E7EB',
+  },
+  dividerText: {
+    marginHorizontal: 16,
+    color: TEXT_SECONDARY,
+    fontSize: 14,
+    fontFamily: 'Manrope-Regular',
+    fontWeight: '600',
+  },
+  // ✅ NEW: Social button styles
+  socialButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: ELECTRIC_BLUE,
+    paddingVertical: 16,
+    borderRadius: 16,
+    marginBottom: 20,
+    shadowColor: ELECTRIC_BLUE,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
+    gap: 10,
+  },
+  socialButtonText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    fontFamily: 'Lexend-Bold',
+  },
   loginContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -509,4 +665,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default SignupScreen; 
+export default SignupScreen;
