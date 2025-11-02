@@ -1,4 +1,3 @@
-import { GOOGLE_CLIENT_ID } from '@env';
 import { FontAwesome5, MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { makeRedirectUri } from 'expo-auth-session';
@@ -26,7 +25,6 @@ const GRAY_LIGHT = '#f5f5f5';
 
 const useProxy = true;
 const redirectUri = makeRedirectUri({ useProxy });
-const CLIENT_ID = GOOGLE_CLIENT_ID;
 
 const LoginScreen = ({ navigation }) => {
   const { onboardingData } = useContext(OnboardingContext);
@@ -34,15 +32,12 @@ const LoginScreen = ({ navigation }) => {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Initialize Google Sign-In when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
       console.log('✅ LoginScreen focused - Initializing Google Sign-In');
       initializeGoogleSignIn();
       
-      return () => {
-        // Cleanup if needed
-      };
+      return () => {};
     }, [])
   );
 
@@ -51,14 +46,9 @@ const LoginScreen = ({ navigation }) => {
     return emailRegex.test(email);
   };
 
-  // Note: We don't need to handle navigation in onAuthStateChange here
-  // because handleLogin already navigates after successful login.
-  // This prevents double navigation animation.
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      // Only handle OAuth redirects (Google/Apple), not password login
       if (event === 'SIGNED_IN' && session && !email) {
-        // OAuth login (no email in state means it's from Google/Apple)
         navigation.replace('MainDashboard');
       }
     });
@@ -94,7 +84,6 @@ const LoginScreen = ({ navigation }) => {
         return;
       }
 
-      // Check if profile exists
       const { data: profile, error: profileError } = await supabase
         .from('user_profile')
         .select('*')
@@ -102,7 +91,6 @@ const LoginScreen = ({ navigation }) => {
         .single();
 
       if (!profile) {
-        // For production: Verify session exists after login
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) {
           console.error('No session found after login - this should not happen');
@@ -112,7 +100,6 @@ const LoginScreen = ({ navigation }) => {
         
         console.log('Session verified, proceeding with profile creation...');
 
-        // Insert onboardingData
         const userProfile = {
           id: user.id,
           name: onboardingData.name,
@@ -129,7 +116,6 @@ const LoginScreen = ({ navigation }) => {
           prefered_workout: onboardingData.prefered_workout,
           total_days_per_week: Number(onboardingData.total_days_per_week),
           prefered_time: onboardingData.prefered_time,
-          // Add unit preferences from onboarding
           weight_unit: onboardingData.isMetric ? 'kg' : 'lbs',
           height_unit: onboardingData.isMetric ? 'cm' : 'ft',
         };
@@ -156,13 +142,12 @@ const LoginScreen = ({ navigation }) => {
     }
   };
 
-  // ✅ NEW: Native Google Sign-In handler (replaces OAuth flow)
+  // ✅ Google Sign-In handler - NO avatar_url
   const onGoogleSignInPress = async () => {
     setLoading(true);
     const result = await handleGoogleSignIn();
     
     if (result.success) {
-      // Check if profile exists for this user
       const { data: profile } = await supabase
         .from('user_profile')
         .select('*')
@@ -170,15 +155,12 @@ const LoginScreen = ({ navigation }) => {
         .single();
 
       if (!profile) {
-        // Profile doesn't exist, create it from onboarding data
         console.log('Google OAuth: Creating profile for user:', result.user.id);
         
         const userProfile = {
           id: result.user.id,
           name: result.user.user_metadata?.full_name || result.user.email?.split('@')[0] || 'User',
           email: result.user.email,
-          avatar_url: result.user.user_metadata?.picture,
-          // Use onboarding data if available, otherwise set defaults
           age: onboardingData?.age ? Number(onboardingData.age) : null,
           gender: onboardingData?.gender || null,
           height: onboardingData?.height ? parseFloat(onboardingData.height) : null,
@@ -206,7 +188,6 @@ const LoginScreen = ({ navigation }) => {
         }
       }
       
-      // Navigation happens automatically via AuthContext
       Alert.alert('Success', result.message);
     } else {
       Alert.alert('Error', result.message);
@@ -215,7 +196,6 @@ const LoginScreen = ({ navigation }) => {
     setLoading(false);
   };
 
-  // ✅ KEPT: Original OAuth flow for Apple (you can replace with native if needed)
   const handleAppleLogin = async () => {
     try {
       const { data, error } = await supabase.auth.signInWithOAuth({
@@ -226,7 +206,6 @@ const LoginScreen = ({ navigation }) => {
       });
       
       if (error) throw error;
-      // The OAuth flow will be handled by the provider
     } catch (error) {
       Alert.alert('Error', error.message);
     }
@@ -299,7 +278,6 @@ const LoginScreen = ({ navigation }) => {
               <Text style={styles.socialButtonText}>CONNECT WITH APPLE</Text>
             </TouchableOpacity>
             
-            {/* ✅ UPDATED: Native Google Sign-In button */}
             <TouchableOpacity
               style={[styles.socialButton, styles.googleButton, loading && styles.buttonDisabled]}
               onPress={onGoogleSignInPress}
@@ -317,7 +295,7 @@ const LoginScreen = ({ navigation }) => {
             
             <View style={styles.signupContainer}>
               <Text style={styles.signupText}>Don&apos;t have an account? </Text>
-              <TouchableOpacity onPress={() => navigation.navigate('MiniProfile')} disabled={loading}>
+              <TouchableOpacity onPress={() => navigation.navigate('Signup')} disabled={loading}>
                 <Text style={styles.signupLink}>Sign Up</Text>
               </TouchableOpacity>
             </View>

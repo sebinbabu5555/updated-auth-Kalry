@@ -18,7 +18,6 @@ import supabase from '../lib/supabase';
 import calculateCalorieProfile from '../utils/calorieCalculator';
 import { handleGoogleSignIn, initializeGoogleSignIn } from './googleSignInService';
 
-// Modern Fitness Light Mode Palette
 const LIGHT_BG = '#F8F9FE';
 const CARD_BG = '#FFFFFF';
 const TEXT_PRIMARY = '#1A1D2E';
@@ -27,7 +26,7 @@ const ELECTRIC_BLUE = '#2563EB';
 const BRIGHT_CYAN = '#06B6D4';
 
 const SignupScreen = ({ navigation }) => {
-  const { onboardingData } = useContext(OnboardingContext);
+  const { onboardingData, setOnboardingData } = useContext(OnboardingContext);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -35,7 +34,6 @@ const SignupScreen = ({ navigation }) => {
   const [passwordError, setPasswordError] = useState(false);
   const [confirmPasswordError, setConfirmPasswordError] = useState(false);
 
-  // ✅ Initialize Google Sign-In when screen comes into focus
   useFocusEffect(
     React.useCallback(() => {
       console.log('✅ SignupScreen focused - Initializing Google Sign-In');
@@ -45,7 +43,6 @@ const SignupScreen = ({ navigation }) => {
     }, [])
   );
 
-  // Test Supabase connectivity
   useEffect(() => {
     supabase
       .from('user_profile')
@@ -71,7 +68,6 @@ const SignupScreen = ({ navigation }) => {
   };
 
   const handleSignup = async () => {
-    // Clear previous errors
     setPasswordError(false);
     setConfirmPasswordError(false);
 
@@ -137,7 +133,6 @@ const SignupScreen = ({ navigation }) => {
         return;
       }
 
-      // Check if email confirmation is required
       if (data.user?.identities?.length === 0) {
         Alert.alert(
           'Check Your Email',
@@ -154,7 +149,6 @@ const SignupScreen = ({ navigation }) => {
 
       // If we get here, the user is confirmed
       if (data.user) {
-        // For production: Sign in immediately after signup to establish session
         console.log('User created, signing in to establish session...');
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email,
@@ -169,25 +163,26 @@ const SignupScreen = ({ navigation }) => {
         
         console.log('Successfully signed in, session established for profile creation');
 
-        // Prepare the user profile data
+        // ✅ Create profile with onboarding data
         const userProfile = {
           id: data.user.id,
-          name: onboardingData.name,
-          age: onboardingData.age,
-          gender: onboardingData.gender,
-          height: onboardingData.height,
-          weight: onboardingData.weight,
-          social_refference: onboardingData.social_refference,
-          daily_activity_level: onboardingData.daily_activity_level,
-          goal_focus: onboardingData.goal_focus,
-          target_weight: onboardingData.target_weight,
-          weekly_target: onboardingData.weekly_target,
-          spending_time: onboardingData.spending_time,
-          prefered_workout: onboardingData.prefered_workout,
-          total_days_per_week: onboardingData.total_days_per_week,
-          prefered_time: onboardingData.prefered_time,
-          weight_unit: onboardingData.isMetric ? 'kg' : 'lbs',
-          height_unit: onboardingData.isMetric ? 'cm' : 'ft',
+          email: email,
+          name: onboardingData?.name || 'User',
+          age: onboardingData?.age ? Number(onboardingData.age) : null,
+          gender: onboardingData?.gender || null,
+          height: onboardingData?.height ? parseFloat(onboardingData.height) : null,
+          weight: onboardingData?.weight ? parseFloat(onboardingData.weight) : null,
+          social_refference: onboardingData?.social_refference || null,
+          daily_activity_level: onboardingData?.daily_activity_level || 'moderate',
+          goal_focus: onboardingData?.goal_focus || 'general_fitness',
+          target_weight: onboardingData?.target_weight ? parseFloat(onboardingData.target_weight) : null,
+          weekly_target: onboardingData?.weekly_target || null,
+          spending_time: onboardingData?.spending_time || null,
+          prefered_workout: onboardingData?.prefered_workout || null,
+          total_days_per_week: onboardingData?.total_days_per_week ? Number(onboardingData.total_days_per_week) : 3,
+          prefered_time: onboardingData?.prefered_time || null,
+          weight_unit: onboardingData?.isMetric ? 'kg' : 'lbs',
+          height_unit: onboardingData?.isMetric ? 'cm' : 'ft',
         };
 
         console.log('Attempting to insert profile for user:', data.user.id);
@@ -200,25 +195,37 @@ const SignupScreen = ({ navigation }) => {
           console.error('Profile insert error:', profileError);
           Alert.alert('Warning', 'Account created but failed to save profile. Please contact support.');
         } else {
-          // Calculate and update calorie profile
-          const calorieData = calculateCalorieProfile({
-            age: Number(onboardingData.age),
-            gender: (onboardingData.gender || '').toLowerCase(),
-            weight_kg: Number(onboardingData.weight),
-            height_cm: Number(onboardingData.height),
-            activity_level: (onboardingData.daily_activity_level || '').toLowerCase(),
-            goal_type: (onboardingData.goal_focus || '').toLowerCase().includes('lose') ? 'lose' : (onboardingData.goal_focus || '').toLowerCase().includes('gain') ? 'gain' : 'maintain',
-          });
-          await supabase.from('user_profile').update({
-            bmr: calorieData.bmr,
-            tdee: calorieData.tdee,
-            calorie_goal: calorieData.calorie_goal,
-            protein_g: calorieData.macro_targets.protein_g,
-            fat_g: calorieData.macro_targets.fat_g,
-            carbs_g: calorieData.macro_targets.carbs_g,
-          }).eq('id', data.user.id);
+          // ✅ Calculate calorie profile if we have enough data
+          if (onboardingData?.age && onboardingData?.gender && onboardingData?.weight && onboardingData?.height) {
+            try {
+              const calorieData = calculateCalorieProfile({
+                age: Number(onboardingData.age),
+                gender: (onboardingData.gender || '').toLowerCase(),
+                weight_kg: Number(onboardingData.weight),
+                height_cm: Number(onboardingData.height),
+                activity_level: (onboardingData.daily_activity_level || 'moderate').toLowerCase(),
+                goal_type: (onboardingData.goal_focus || 'maintain').toLowerCase().includes('lose') ? 'lose' : (onboardingData.goal_focus || 'maintain').toLowerCase().includes('gain') ? 'gain' : 'maintain',
+              });
+              
+              await supabase.from('user_profile').update({
+                bmr: calorieData.bmr,
+                tdee: calorieData.tdee,
+                calorie_goal: calorieData.calorie_goal,
+                protein_g: calorieData.macro_targets.protein_g,
+                fat_g: calorieData.macro_targets.fat_g,
+                carbs_g: calorieData.macro_targets.carbs_g,
+              }).eq('id', data.user.id);
+              
+              console.log('✅ Calorie profile created successfully');
+            } catch (calorieError) {
+              console.error('Calorie calculation error:', calorieError);
+              // Don't fail the signup, just log the error
+            }
+          }
         }
 
+        // ✅ Reset onboarding data and navigate to main dashboard
+        setOnboardingData({});
         navigation.reset({
           index: 0,
           routes: [{ name: 'MainDashboard' }],
@@ -226,19 +233,18 @@ const SignupScreen = ({ navigation }) => {
       }
     } catch (error) {
       console.error('Signup error:', error);
-      Alert.alert('Error', 'An unexpected error occurred. Please try again.');
+      Alert.alert('Error', error.message || 'An unexpected error occurred. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  // ✅ NEW: Native Google Sign-Up handler
+  // ✅ Google Sign-Up handler with onboarding data
   const onGoogleSignUpPress = async () => {
     setLoading(true);
     const result = await handleGoogleSignIn();
     
     if (result.success) {
-      // Check if profile exists for this user
       const { data: profile } = await supabase
         .from('user_profile')
         .select('*')
@@ -246,15 +252,13 @@ const SignupScreen = ({ navigation }) => {
         .single();
 
       if (!profile) {
-        // Profile doesn't exist, create it from onboarding data
         console.log('Google OAuth: Creating profile for user:', result.user.id);
         
+        // ✅ Use onboarding data + Google data
         const userProfile = {
           id: result.user.id,
-          name: result.user.user_metadata?.full_name || result.user.email?.split('@')[0] || 'User',
           email: result.user.email,
-          avatar_url: result.user.user_metadata?.picture,
-          // Use onboarding data if available, otherwise set defaults
+          name: result.user.user_metadata?.full_name || result.user.email?.split('@')[0] || 'User',
           age: onboardingData?.age ? Number(onboardingData.age) : null,
           gender: onboardingData?.gender || null,
           height: onboardingData?.height ? parseFloat(onboardingData.height) : null,
@@ -280,30 +284,41 @@ const SignupScreen = ({ navigation }) => {
           console.error('Google OAuth: Profile creation error:', insertError);
           Alert.alert('Warning', 'Account created but failed to save profile. You can update it later.');
         } else {
-          // Calculate and update calorie profile if we have enough data
+          // ✅ Calculate calorie profile if we have enough data
           if (onboardingData?.age && onboardingData?.gender && onboardingData?.weight && onboardingData?.height) {
-            const calorieData = calculateCalorieProfile({
-              age: Number(onboardingData.age),
-              gender: (onboardingData.gender || '').toLowerCase(),
-              weight_kg: Number(onboardingData.weight),
-              height_cm: Number(onboardingData.height),
-              activity_level: (onboardingData.daily_activity_level || 'moderate').toLowerCase(),
-              goal_type: (onboardingData.goal_focus || 'maintain').toLowerCase().includes('lose') ? 'lose' : (onboardingData.goal_focus || 'maintain').toLowerCase().includes('gain') ? 'gain' : 'maintain',
-            });
-            await supabase.from('user_profile').update({
-              bmr: calorieData.bmr,
-              tdee: calorieData.tdee,
-              calorie_goal: calorieData.calorie_goal,
-              protein_g: calorieData.macro_targets.protein_g,
-              fat_g: calorieData.macro_targets.fat_g,
-              carbs_g: calorieData.macro_targets.carbs_g,
-            }).eq('id', result.user.id);
+            try {
+              const calorieData = calculateCalorieProfile({
+                age: Number(onboardingData.age),
+                gender: (onboardingData.gender || '').toLowerCase(),
+                weight_kg: Number(onboardingData.weight),
+                height_cm: Number(onboardingData.height),
+                activity_level: (onboardingData.daily_activity_level || 'moderate').toLowerCase(),
+                goal_type: (onboardingData.goal_focus || 'maintain').toLowerCase().includes('lose') ? 'lose' : (onboardingData.goal_focus || 'maintain').toLowerCase().includes('gain') ? 'gain' : 'maintain',
+              });
+              
+              await supabase.from('user_profile').update({
+                bmr: calorieData.bmr,
+                tdee: calorieData.tdee,
+                calorie_goal: calorieData.calorie_goal,
+                protein_g: calorieData.macro_targets.protein_g,
+                fat_g: calorieData.macro_targets.fat_g,
+                carbs_g: calorieData.macro_targets.carbs_g,
+              }).eq('id', result.user.id);
+              
+              console.log('✅ Calorie profile created for Google user');
+            } catch (calorieError) {
+              console.error('Calorie calculation error:', calorieError);
+            }
           }
         }
       }
       
-      // Navigation happens automatically via AuthContext
-      Alert.alert('Success', result.message);
+      // ✅ Reset onboarding data and navigate
+      setOnboardingData({});
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainDashboard' }],
+      });
     } else {
       Alert.alert('Error', result.message);
     }
@@ -330,10 +345,10 @@ const SignupScreen = ({ navigation }) => {
       >
         <View style={styles.contentWrapper}>
           <View style={styles.header}>
-            <Text style={styles.subtitle}>GET STARTED</Text>
+            <Text style={styles.subtitle}>ALMOST DONE</Text>
             <Text style={styles.title}>Create your{'\n'}account</Text>
             <Text style={styles.description}>
-              Sign up to start your fitness journey
+              Complete your signup to start your fitness journey
             </Text>
           </View>
           <View style={styles.form}>
@@ -418,7 +433,6 @@ const SignupScreen = ({ navigation }) => {
               )}
             </TouchableOpacity>
 
-            {/* ✅ NEW: Google Sign-Up Section */}
             <View style={styles.dividerContainer}>
               <View style={styles.dividerLine} />
               <Text style={styles.dividerText}>OR</Text>
@@ -609,7 +623,6 @@ const styles = StyleSheet.create({
     color: TEXT_SECONDARY,
     fontFamily: 'Manrope-Regular',
   },
-  // ✅ NEW: Divider styles
   dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -627,7 +640,6 @@ const styles = StyleSheet.create({
     fontFamily: 'Manrope-Regular',
     fontWeight: '600',
   },
-  // ✅ NEW: Social button styles
   socialButton: {
     flexDirection: 'row',
     alignItems: 'center',
